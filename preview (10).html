@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Invoice Final</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+body{font-family:Arial;background:#f4f6f9;margin:0}
+.header{background:#0d6efd;color:white;padding:15px;text-align:center}
+.container{padding:15px;max-width:1100px;margin:auto}
+.card{background:white;padding:15px;margin-bottom:15px;border-radius:8px}
+
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:768px){.grid{grid-template-columns:1fr}}
+
+input{padding:10px;width:100%;border:1px solid #ccc;border-radius:5px}
+
+.flex{display:flex;gap:15px}
+@media(max-width:768px){.flex{flex-direction:column}}
+
+.left{flex:3}
+.right{flex:1;background:#f1f1f1;padding:10px;border-radius:8px}
+
+table{width:100%;min-width:600px;border-collapse:collapse}
+th{background:#0d6efd;color:white;padding:10px}
+td{padding:8px;border-bottom:1px solid #ddd}
+
+button{padding:10px;width:100%;margin-top:5px;border:none;border-radius:5px;color:white}
+.btn-primary{background:#0d6efd}
+.btn-success{background:#198754}
+.btn-danger{background:#dc3545}
+
+/* INVOICE */
+.print-box{
+    width:210mm;
+    padding:20mm;
+    background:white;
+    margin:auto;
+}
+
+.invoice-header{
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+}
+
+.invoice-title{
+    font-size:28px;
+    font-weight:bold;
+}
+
+.salesman{
+    text-align:right;
+}
+
+.invoice-table{
+    width:100%;
+    border-collapse:collapse;
+    margin-top:20px;
+}
+
+.invoice-table th{
+    background:#4fa3c7;
+    color:white;
+}
+
+/* BOTTOM FIX */
+.bottom{
+    display:flex;
+    justify-content:space-between;
+    margin-top:30px;
+    gap:30px;
+}
+
+.notes{
+    flex:1;
+}
+
+.summary{
+    width:300px;
+}
+
+.summary table{
+    width:100%;
+}
+
+.summary td{
+    padding:5px;
+}
+
+/* RESPONSIVE PRINT */
+@media(max-width:768px){
+    .bottom{flex-direction:column}
+    .summary{width:100%}
+}
+</style>
+</head>
+
+<body>
+
+<div class="header">Sales Invoice</div>
+
+<div class="container">
+
+<div class="card">
+<div class="grid">
+<input id="customer" placeholder="Customer">
+<input id="alamat" placeholder="Alamat">
+<input id="salesman" placeholder="Salesman">
+<input id="invoiceNo" readonly>
+<input type="date" id="tanggal">
+<input id="catatan" placeholder="Catatan">
+</div>
+<button class="btn-primary" onclick="generateInvoice()">Generate Invoice</button>
+</div>
+
+<div class="card flex">
+
+<div class="left">
+<table id="itemTable">
+<tr><th>Deskripsi</th><th>Qty</th><th>Harga</th><th>Total</th><th>#</th></tr>
+</table>
+<button class="btn-success" onclick="addRow()">+ Tambah</button>
+</div>
+
+<div class="right">
+<h3>Summary</h3>
+<p>Subtotal: Rp <span id="subtotal">0</span></p>
+<p>DP: Rp <input type="number" id="dp" value="0" oninput="hitung()"></p>
+<p><b>Total: Rp <span id="total">0</span></b></p>
+<p><b>Sisa: Rp <span id="sisa">0</span></b></p>
+</div>
+
+</div>
+
+<div class="card">
+<button class="btn-primary" onclick="buatInvoice()">Preview</button>
+<button class="btn-danger" onclick="exportPDF()">PDF</button>
+<button class="btn-primary" onclick="window.print()">Print</button>
+</div>
+
+<div id="invoiceOutput"></div>
+
+</div>
+
+<script>
+
+/* AUTO NUMBER */
+function generateInvoice(){
+    let now=new Date();
+    let y=now.getFullYear();
+    let m=String(now.getMonth()+1).padStart(2,'0');
+
+    let key="inv_"+y+"_"+m;
+    let last=parseInt(localStorage.getItem(key)||0);
+    last++;
+    localStorage.setItem(key,last);
+
+    document.getElementById("invoiceNo").value=
+        `INV-${y}-${m}-${String(last).padStart(4,'0')}`;
+}
+
+window.onload=generateInvoice;
+
+/* ITEM */
+function addRow(){
+    let row=itemTable.insertRow();
+    row.innerHTML=`
+    <td><input></td>
+    <td><input type="number" value="1" oninput="hitung()"></td>
+    <td><input type="number" value="0" oninput="hitung()"></td>
+    <td>0</td>
+    <td><button onclick="hapusRow(this)">X</button></td>`;
+}
+
+function hapusRow(btn){
+    btn.closest("tr").remove();
+    hitung();
+}
+
+function rp(x){return Number(x).toLocaleString("id-ID");}
+
+function hitung(){
+    let rows=itemTable.rows;
+    let subtotal=0;
+
+    for(let i=1;i<rows.length;i++){
+        let qty=parseFloat(rows[i].cells[1].children[0].value)||0;
+        let harga=parseFloat(rows[i].cells[2].children[0].value)||0;
+
+        let total=qty*harga;
+        rows[i].cells[3].innerText=rp(total);
+
+        subtotal+=total;
+    }
+
+    let dp=parseFloat(document.getElementById("dp").value)||0;
+    let sisa=subtotal-dp;
+
+    subtotalEl.innerText=rp(subtotal);
+    totalEl.innerText=rp(subtotal);
+    sisaEl.innerText=rp(sisa);
+}
+
+/* PREVIEW FINAL */
+function buatInvoice(){
+
+    let rows=itemTable.rows;
+    let items="";
+
+    for(let i=1;i<rows.length;i++){
+        items+=`
+        <tr>
+        <td>${rows[i].cells[0].children[0].value}</td>
+        <td>${rows[i].cells[1].children[0].value}</td>
+        <td>Rp ${rp(rows[i].cells[2].children[0].value)}</td>
+        <td>Rp ${rows[i].cells[3].innerText}</td>
+        </tr>`;
+    }
+
+    invoiceOutput.innerHTML=`
+    <div id="invoicePrint" class="print-box">
+
+        <div class="invoice-header">
+            <div class="invoice-title">INVOICE</div>
+
+            <div class="salesman">
+                <p><b>Sales:</b> ${salesman.value}</p>
+                <p>No: ${invoiceNo.value}</p>
+                <p>Tanggal: ${tanggal.value}</p>
+            </div>
+        </div>
+
+        <div style="margin-top:20px">
+            <p><b>${customer.value}</b></p>
+            <p>${alamat.value}</p>
+        </div>
+
+        <table class="invoice-table">
+        <tr><th>Deskripsi</th><th>Qty</th><th>Harga</th><th>Total</th></tr>
+        ${items}
+        </table>
+
+        <div class="bottom">
+
+            <!-- CATATAN KIRI -->
+            <div class="notes">
+                <p><b>Catatan:</b></p>
+                <p>${catatan.value}</p>
+            </div>
+
+            <!-- SUMMARY KANAN -->
+            <div class="summary">
+                <table>
+                <tr><td>Subtotal</td><td>Rp ${subtotalEl.innerText}</td></tr>
+                <tr><td>DP</td><td>Rp ${rp(dp.value)}</td></tr>
+                <tr><td><b>Total</b></td><td><b>Rp ${totalEl.innerText}</b></td></tr>
+                <tr><td><b>Sisa</b></td><td><b>Rp ${sisaEl.innerText}</b></td></tr>
+                </table>
+            </div>
+
+        </div>
+
+    </div>`;
+}
+
+/* PDF */
+function exportPDF(){
+    html2canvas(document.getElementById("invoicePrint")).then(canvas=>{
+        const { jsPDF } = window.jspdf;
+        let doc=new jsPDF();
+        doc.addImage(canvas.toDataURL(),"PNG",10,10,190,0);
+        doc.save("invoice.pdf");
+    });
+}
+
+/* INIT */
+const subtotalEl=document.getElementById("subtotal");
+const totalEl=document.getElementById("total");
+const sisaEl=document.getElementById("sisa");
+
+</script>
+
+</body>
+</html>
